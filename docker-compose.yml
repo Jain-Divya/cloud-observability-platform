@@ -1,4 +1,11 @@
 services:
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: observability-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
   postgres:
     image: postgres:16
     container_name: observability-postgres

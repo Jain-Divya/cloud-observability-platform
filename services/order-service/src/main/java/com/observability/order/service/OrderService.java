@@ -8,6 +8,8 @@ import com.observability.order.dto.PaymentResponse;
 import com.observability.order.model.Order;
 import com.observability.order.model.OrderStatus;
 import com.observability.order.model.PaymentStatus;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -20,15 +22,18 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class OrderService {
 
+    private final MeterRegistry meterRegistry;
     private static final Logger log = LoggerFactory.getLogger(OrderService.class);
     private final PaymentClient paymentClient;
     private final ConcurrentHashMap<UUID, Order> orders = new ConcurrentHashMap<>();
 
-    public OrderService(PaymentClient paymentClient) {
+    public OrderService(MeterRegistry meterRegistry, PaymentClient paymentClient) {
+        this.meterRegistry = meterRegistry;
         this.paymentClient = paymentClient;
     }
 
     public OrderResponse createOrder(OrderRequest request) {
+        Timer.Sample sample = Timer.start(meterRegistry);
         UUID orderId = UUID.randomUUID();
         log.info("Creating order with ID: {}", orderId);
 
@@ -53,7 +58,14 @@ public class OrderService {
             status = OrderStatus.FAILED;
             message = "Payment Service Unavailable";
             log.error("Payment service communication failed for order {}", orderId, e);
+        } finally {
+            sample.stop(
+                    Timer.builder("orders.processing.duration")
+                            .description("Time taken to process order creation")
+                            .register(meterRegistry)
+            );
         }
+        meterRegistry.counter("order.created","outcome",status.name().toString()).increment();
         Order order = new Order(orderId, request.customerId(), request.amount(), status, LocalDateTime.now());
         orders.put(orderId, order);
 
